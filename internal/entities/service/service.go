@@ -263,7 +263,7 @@ func (s *entityService) GetEntityByName(
 }
 
 // DeregisterAndDeleteEntity deregisters an entity from its provider and deletes it from the database.
-// Deregistration failures are logged rather than aborting the database deletion.
+// Deregistration failures abort the deletion so no orphaned upstream resources remain.
 func DeregisterAndDeleteEntity(
 	ctx context.Context,
 	store db.Store,
@@ -275,6 +275,7 @@ func DeregisterAndDeleteEntity(
 			zerolog.Ctx(ctx).Error().
 				Dict("properties", ent.Properties.ToLogDict()).
 				Err(err).Msg("error deregistering entity")
+			return fmt.Errorf("failed to deregister entity: %w", err)
 		}
 	}
 

@@ -290,7 +290,7 @@ func TestEntityService_DeleteEntity(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("DeleteEntityByID - Deregister Error Still Deletes", func(t *testing.T) {
+	t.Run("DeleteEntityByID - Deregister Error Does Not Delete", func(t *testing.T) {
 		t.Parallel()
 		svc, store, propSvc, projectID, provider, providerManager := setupEntityService(ctx, t)
 		ei := seedEntity(t, store, propSvc, projectID, provider.ID)
@@ -305,11 +305,11 @@ func TestEntityService_DeleteEntity(t *testing.T) {
 			Return(fmt.Errorf("deregister failed"))
 
 		err := svc.DeleteEntityByID(ctx, ei.ID, projectID)
-		assert.NoError(t, err)
+		assert.ErrorContains(t, err, "failed to deregister entity")
 
-		// Verify it's still deleted from the DB
+		// Verify the entity is still present in the DB
 		_, err = store.GetEntityByID(ctx, ei.ID)
-		assert.Error(t, err)
+		assert.NoError(t, err)
 	})
 
 	t.Run("DeleteEntityByID - Instantiate Error Still Deletes", func(t *testing.T) {

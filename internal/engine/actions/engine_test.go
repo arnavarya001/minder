@@ -309,6 +309,94 @@ func TestRemediationStatusDoesNotSuppressAlertAcrossEvaluations(t *testing.T) {
 		require.Equal(t, 1, alerts.opens)
 		require.Zero(t, alerts.closes)
 	})
+
+	t.Run("rest failure retries after cooloff and preserves details", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		provider := mockprovifv1.NewMockREST(ctrl)
+		req, err := http.NewRequest(http.MethodPatch, "https://api.example.com/repos/org/repo", nil)
+		require.NoError(t, err)
+		provider.EXPECT().
+			NewRequest(http.MethodPatch, "repos/org/repo", gomock.Any()).
+			Return(req, nil).
+			Times(2)
+		restCalls := 0
+		provider.EXPECT().
+			Do(gomock.Any(), req).
+			DoAndReturn(func(_ context.Context, _ *http.Request) (*http.Response, error) {
+				restCalls++
+				status := http.StatusInternalServerError
+				if restCalls > 1 {
+					status = http.StatusOK
+				}
+				return &http.Response{
+					StatusCode: status,
+					Body:       io.NopCloser(strings.NewReader(`{}`)),
+				}, nil
+			}).
+			Times(2)
+
+		engine, err := NewRuleActions(t.Context(), restRuleType(), provider, &models.ActionConfiguration{
+			Remediate: models.ActionOptOn,
+			Alert:     models.ActionOptOn,
+		})
+		require.NoError(t, err)
+		alerts := &statefulAlert{}
+		engine.actions[alert.ActionType] = alerts
+
+		params := newParams()
+		start := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+		current := start
+		engine.now = func() time.Time { return current }
+
+		params.SetEvalErr(enginerr.NewErrEvaluationFailed("rule still fails"))
+		res := engine.DoActions(t.Context(), entity, params)
+		require.ErrorIs(t, res.RemediateErr, enginerr.ErrActionFailed)
+		require.ErrorContains(t, res.RemediateErr, "HTTP status 500")
+		require.Equal(t, db.RemediationStatusTypesFailure,
+			dbadapter.ErrorAsRemediationStatus(res.RemediateErr))
+		require.Equal(t, 1, restCalls)
+
+		firstDetails := res.RemediateErr.Error()
+		prevRow := &db.ListRuleEvaluationsByProfileIdRow{
+			RemStatus:      db.RemediationStatusTypesFailure,
+			RemDetails:     firstDetails,
+			RemMetadata:    res.RemediateMeta,
+			RemLastUpdated: start,
+			AlertStatus:    dbadapter.ErrorAsAlertStatus(res.AlertErr),
+			AlertMetadata:  res.AlertMeta,
+		}
+
+		current = start.Add(time.Minute)
+		params.EvalStatusFromDb = prevRow
+		res = engine.DoActions(t.Context(), entity, params)
+		require.ErrorIs(t, res.RemediateErr, enginerr.ErrActionFailed)
+		require.EqualError(t, res.RemediateErr, firstDetails)
+		require.Equal(t, db.RemediationStatusTypesFailure,
+			dbadapter.ErrorAsRemediationStatus(res.RemediateErr))
+		require.Equal(t, start, res.RemediateLastUpdated)
+		require.Equal(t, 1, restCalls)
+
+		prevRow = &db.ListRuleEvaluationsByProfileIdRow{
+			RemStatus:      db.RemediationStatusTypesFailure,
+			RemDetails:     res.RemediateErr.Error(),
+			RemMetadata:    res.RemediateMeta,
+			RemLastUpdated: start,
+			AlertStatus:    dbadapter.ErrorAsAlertStatus(res.AlertErr),
+			AlertMetadata:  res.AlertMeta,
+		}
+
+		current = start.Add(remediationRetryCooloff)
+		params.EvalStatusFromDb = prevRow
+		res = engine.DoActions(t.Context(), entity, params)
+		require.NoError(t, res.RemediateErr)
+		require.Equal(t, db.RemediationStatusTypesSuccess,
+			dbadapter.ErrorAsRemediationStatus(res.RemediateErr))
+		require.Equal(t, 2, restCalls)
+		require.Equal(t, 1, alerts.opens)
+		require.Equal(t, 1, alerts.closes)
+	})
 }
 
 func TestNewRuleActions(t *testing.T) {

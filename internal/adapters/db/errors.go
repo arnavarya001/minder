@@ -72,7 +72,10 @@ func RemediationStatusAsError(prevStatus *db.ListRuleEvaluationsByProfileIdRow) 
 	case db.RemediationStatusTypesSuccess:
 		return nil
 	case db.RemediationStatusTypesFailure:
-		return engineerrors.ErrActionFailed
+		if prevStatus.RemDetails == "" {
+			return engineerrors.ErrActionFailed
+		}
+		return &remediationFailureError{details: prevStatus.RemDetails}
 	case db.RemediationStatusTypesSkipped:
 		return engineerrors.ErrActionSkipped
 	case db.RemediationStatusTypesNotAvailable:
@@ -87,6 +90,20 @@ func RemediationStatusAsError(prevStatus *db.ListRuleEvaluationsByProfileIdRow) 
 	default:
 		return fmt.Errorf("generic remediation error status: %s", s)
 	}
+}
+
+// remediationFailureError preserves the recorded details of a failed
+// remediation while still matching ErrActionFailed.
+type remediationFailureError struct {
+	details string
+}
+
+func (e *remediationFailureError) Error() string {
+	return e.details
+}
+
+func (*remediationFailureError) Unwrap() error {
+	return engineerrors.ErrActionFailed
 }
 
 // ErrorAsAlertStatus returns the alert status for a given error

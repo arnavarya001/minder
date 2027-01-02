@@ -85,6 +85,23 @@ func TestShouldRemediate(t *testing.T) {
 			expected:   engif.ActionCmdOff,
 		},
 		{
+			name:            "eval failure, recent prev failure -> do nothing",
+			prevStatus:      RemediationStatusFailure,
+			lastUpdated:     now.Add(-remediationRetryCooloff + time.Second),
+			hasPrev:         true,
+			evalErr:         enginerr.NewErrEvaluationFailed("failed"),
+			expected:        engif.ActionCmdDoNothing,
+			expectedCooloff: true,
+		},
+		{
+			name:        "eval failure, prev failure at cooloff boundary -> on",
+			prevStatus:  RemediationStatusFailure,
+			lastUpdated: now.Add(-remediationRetryCooloff),
+			hasPrev:     true,
+			evalErr:     enginerr.NewErrEvaluationFailed("failed"),
+			expected:    engif.ActionCmdOn,
+		},
+		{
 			name:            "eval failure, recent prev error -> do nothing",
 			prevStatus:      RemediationStatusError,
 			lastUpdated:     now.Add(-remediationRetryCooloff + time.Second),

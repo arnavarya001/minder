@@ -260,10 +260,12 @@ func shouldRemediate(prevEval *previousEval, evalStatus EvalStatus, now time.Tim
 		if RemediationStatusSkipped == prevRemediation {
 			return engif.ActionCmdOn, false
 		}
-		// Retry failed or previously successful remediations after a cooloff so
-		// immediate re-evaluations cannot busy-loop and reverted settings are
-		// applied again while the rule keeps failing.
-		if RemediationStatusError == prevRemediation || RemediationStatusSuccess == prevRemediation {
+		// Retry failed, errored, or previously successful remediations after a
+		// cooloff so immediate re-evaluations cannot busy-loop and reverted
+		// settings are applied again while the rule keeps failing.
+		if RemediationStatusFailure == prevRemediation ||
+			RemediationStatusError == prevRemediation ||
+			RemediationStatusSuccess == prevRemediation {
 			if now.Before(prevEval.RemediationLastUpdated.Add(remediationRetryCooloff)) {
 				return engif.ActionCmdDoNothing, true
 			}

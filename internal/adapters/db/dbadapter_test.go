@@ -121,6 +121,24 @@ func TestRemediationStatusAsError(t *testing.T) {
 		require.EqualError(t, err, row.RemDetails)
 		require.Equal(t, db.RemediationStatusTypesError, ErrorAsRemediationStatus(err))
 	})
+
+	t.Run("failure with details preserves message", func(t *testing.T) {
+		t.Parallel()
+		row := &db.ListRuleEvaluationsByProfileIdRow{
+			RemStatus:  db.RemediationStatusTypesFailure,
+			RemDetails: "action failed: remediation failed: HTTP status 500: server error",
+		}
+		err := RemediationStatusAsError(row)
+		require.EqualError(t, err, row.RemDetails)
+		require.ErrorIs(t, err, engineerrors.ErrActionFailed)
+		require.Equal(t, db.RemediationStatusTypesFailure, ErrorAsRemediationStatus(err))
+
+		nextRow := &db.ListRuleEvaluationsByProfileIdRow{
+			RemStatus:  db.RemediationStatusTypesFailure,
+			RemDetails: err.Error(),
+		}
+		require.EqualError(t, RemediationStatusAsError(nextRow), row.RemDetails)
+	})
 }
 
 // ErrorAsRemediationStatus / RemediationStatusAsError provide a bidirectional
